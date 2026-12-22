@@ -41,6 +41,7 @@ options:
 - Adds the target host entry to `/etc/hosts`
 - Generates a `krb5.conf` for the target realm
 - Writes the required environment variables to your shell configuration file (`~/.zshrc` by default)
+- Syncs the system clock with the target to avoid Kerberos clock skew errors (`ntpdate`, falling back to `rdate`)
 - Supports both `local` and `remote` setup modes
 - Provides a `cleanup` command to remove the settings it has added
 
@@ -48,10 +49,12 @@ options:
 
 - Python 3.14 or later
 - [pipx](https://pipx.pypa.io/)
+- `sudo`
+- `ntpdate` or `rdate` (for time sync)
 
 ## Installation
 
-We recommend installing krbsetup with pipx, which places the tool in an isolated environment and makes the `krbsetup` command available globally.
+We recommend installing krbsetup with pipx or uv, which places the tool in an isolated environment and makes the `krbsetup` command available globally.
 
 ```bash
 pipx install git+https://github.com/H0td0gd0g/krbsetup
@@ -82,22 +85,30 @@ krbsetup setup local -i <IP_ADDRESS> -d <FQDN>
 Example:
 
 ```bash
-krbsetup setup local -i 10.10.10.100 -d dc01.corp.local
+krbsetup setup local -i 10.10.10.10 -d dc01.corp.local
 ```
 
 In this example, krbsetup derives the following values from the FQDN:
 
-| Item     | Value             |
-|----------|-------------------|
-| Hostname | `dc01`            |
-| Domain   | `corp.local`      |
-| Realm    | `CORP.LOCAL`      |
+```
+└─$ krbsetup setup local -i 10.10.10.10 -d dc01.hotdog.local
+[*] start setup local
+[+] krb5.conf written: /home/kali/lab01/krbsetup/krb5.conf
+[+] shellrc edited: /home/kali/.zshrc
+[*] run: sudo tee -a /etc/hosts
+[+] hosts edited: /etc/hosts
+[*] run: sudo /usr/sbin/ntpdate -b 10.10.10.10
+[+] time synced with 10.10.10.10
+[*] To apply to the current shell: source /home/kali/.zshrc
+```
 
 ### Remote setup
 
 ```bash
 krbsetup setup remote -i <IP_ADDRESS>
 ```
+
+Only the IP address of a domain controller is needed. The FQDN and realm are read from its LDAP rootDSE (port 389, no credentials required), and the remaining steps are the same as in local setup.
 
 ### Cleaning up
 
@@ -106,6 +117,8 @@ To remove the settings added by krbsetup, please run:
 ```bash
 krbsetup cleanup
 ```
+
+This removes the block in your shell configuration file, the generated `krb5.conf`, and the `/etc/hosts` lines marked with `# krbsetup`. Backups are saved with the `.krbsetup.bak` suffix. The system clock is not restored.
 
 ### Debug output
 
@@ -135,7 +148,7 @@ You can also run `krbsetup -h` or `krbsetup <command> -h` at any time to display
 
 ## Configuration
 
-Default paths can be adjusted in `config.toml`.
+Default paths can be adjusted in `src/krbsetup/config/config.toml`.
 
 | Key        | Default      | Description                                   |
 |------------|--------------|-----------------------------------------------|
@@ -145,7 +158,7 @@ Default paths can be adjusted in `config.toml`.
 ## Notes
 
 - Please run krbsetup as a normal user. Running it as root is intentionally blocked.
-- Changes to system files such as `/etc/hosts` require root privileges. Rather than running with elevated privileges itself, krbsetup prints the exact `sudo` commands needed, so that you can review them before running them yourself.
+- Editing `/etc/hosts` and syncing the clock require root privileges. krbsetup runs only those commands through `sudo` and prints each one before running it, so generated files stay owned by your user.
 - Please use this tool only against systems that you own or are explicitly authorized to test.
 
 ## Author
