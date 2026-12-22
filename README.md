@@ -5,7 +5,6 @@
 
 When working with Active Directory environments, such as during penetration tests, CTFs, or lab validation, you often need to edit `/etc/hosts`, write `/etc/krb5.conf`, and export environment variables before Kerberos authentication will work. krbsetup takes care of these steps for you so that you can get started quickly and consistently.
 
-⚠️ This project is currently under active development.
 
 
 ```
@@ -48,7 +47,7 @@ options:
 ## Requirements
 
 - Python 3.14 or later
-- [pipx](https://pipx.pypa.io/)
+- [pipx](https://pipx.pypa.io/) or [uv](https://docs.astral.sh/uv/)
 - `sudo`
 - `ntpdate` or `rdate` (for time sync)
 
@@ -58,18 +57,24 @@ We recommend installing krbsetup with pipx or uv, which places the tool in an is
 
 ```bash
 pipx install git+https://github.com/H0td0gd0g/krbsetup
+# or
+uv tool install git+https://github.com/H0td0gd0g/krbsetup
 ```
 
 To upgrade to the latest version:
 
 ```bash
 pipx upgrade krbsetup
+# or
+uv tool upgrade krbsetup
 ```
 
 To uninstall:
 
 ```bash
 pipx uninstall krbsetup
+# or
+uv tool uninstall krbsetup
 ```
 
 ## Usage
@@ -84,14 +89,8 @@ krbsetup setup local -i <IP_ADDRESS> -d <FQDN>
 
 Example:
 
-```bash
-krbsetup setup local -i 10.10.10.10 -d dc01.corp.local
 ```
-
-In this example, krbsetup derives the following values from the FQDN:
-
-```
-└─$ krbsetup setup local -i 10.10.10.10 -d dc01.hotdog.local
+└─$ krbsetup setup local -i 10.10.10.10 -d dc01.corp.local
 [*] start setup local
 [+] krb5.conf written: /home/kali/lab01/krbsetup/krb5.conf
 [+] shellrc edited: /home/kali/.zshrc
@@ -101,6 +100,17 @@ In this example, krbsetup derives the following values from the FQDN:
 [+] time synced with 10.10.10.10
 [*] To apply to the current shell: source /home/kali/.zshrc
 ```
+
+The following environment variables are written to your shell configuration file:
+
+| Variable      | Value in this example                    |
+|---------------|------------------------------------------|
+| `FQDN`        | `dc01.corp.local`                        |
+| `DN`          | `corp.local`                             |
+| `HN`          | `dc01`                                   |
+| `KRB5_CONFIG` | `/home/kali/lab01/krbsetup/krb5.conf`    |
+
+Run `source ~/.zshrc` or open a new shell to use them. Running setup again replaces these values, and replaces the `/etc/hosts` entry if the IP address of the same host has changed.
 
 ### Remote setup
 
@@ -118,14 +128,14 @@ To remove the settings added by krbsetup, please run:
 krbsetup cleanup
 ```
 
-This removes the block in your shell configuration file, the generated `krb5.conf`, and the `/etc/hosts` lines marked with `# krbsetup`. Backups are saved with the `.krbsetup.bak` suffix. The system clock is not restored.
+This removes the block in your shell configuration file, the generated `krb5.conf`, and the `/etc/hosts` lines marked with `# krbsetup`. Before removal, your shell configuration file and `/etc/hosts` are backed up with the `.krbsetup.bak` suffix. The system clock is not restored.
 
 ### Debug output
 
 If you would like to see detailed messages, please add the `--debug` option.
 
 ```bash
-krbsetup setup local --debug -i 10.10.10.100 -d dc01.corp.local
+krbsetup setup local --debug -i 10.10.10.10 -d dc01.corp.local
 ```
 
 ## Command Reference
@@ -148,12 +158,23 @@ You can also run `krbsetup -h` or `krbsetup <command> -h` at any time to display
 
 ## Configuration
 
-Default paths can be adjusted in `src/krbsetup/config/config.toml`.
+Default paths can be adjusted in `src/krbsetup/config/config.toml`. Edit it in a cloned repository before installing.
 
 | Key        | Default      | Description                                   |
 |------------|--------------|-----------------------------------------------|
 | `shell_rc` | `~/.zshrc`   | Shell configuration file to write variables to |
-| `krb5_dir` | `./krbsetup` | Directory where generated files are placed     |
+| `krb5_dir` | `./krbsetup` | Directory where generated files are placed (relative to the current directory) |
+
+## Development
+
+```bash
+git clone https://github.com/H0td0gd0g/krbsetup
+cd krbsetup
+uv sync
+uv run python -m unittest discover -s tests
+```
+
+The tests use a fake `sudo` and temporary files, so they do not change your system.
 
 ## Notes
 
