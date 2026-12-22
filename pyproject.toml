@@ -7,7 +7,9 @@ authors = [
     { name = "H0td0gd0g", email = "none" }
 ]
 requires-python = ">=3.14"
-dependencies = []
+dependencies = [
+    "ldap3",
+]
 
 [project.scripts]
 krbsetup = "krbsetup.cli:main"

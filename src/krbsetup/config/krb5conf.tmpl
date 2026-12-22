@@ -1,0 +1,13 @@
+[libdefaults]
+    default_realm = $realm
+
+[realms]
+    $realm = {
+        kdc = $fqdn
+        admin_server = $fqdn
+        default_domain = $dn
+    }
+
+[domain_realm]
+    .$dn = $realm
+    $dn  = $realm
