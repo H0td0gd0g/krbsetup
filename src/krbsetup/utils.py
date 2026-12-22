@@ -1,9 +1,12 @@
-from typing import Literal
-from dataclasses import dataclass
 import argparse
-from pathlib import Path
+import ipaddress
+import re
+import shlex
+import subprocess
+from dataclasses import dataclass
+from typing import Literal
 
-Status = Literal["success", "error", "warning"]
+Status = Literal["success", "error", "warning", "log", "debug"]
 mark = ""
 
 # color section
@@ -15,8 +18,17 @@ reset  = "\033[0m"
 
 DEBUG = False
 
+LABEL = re.compile(r"[a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?")
+
+
+class KrbsetupError(Exception):
+    pass
+
+
 def debugMsg(status: Status, msg : str) -> None:
-    
+    if status == "debug" and not DEBUG:
+        return
+
     colors = {
         "success": green,
         "log": blue,
@@ -26,7 +38,7 @@ def debugMsg(status: Status, msg : str) -> None:
     }
     match status:
         case "debug":
-            mark = "[DEBUG]"
+            mark = "DEBUG"
         case "log":
             mark = "*"
         case "success":
@@ -42,38 +54,51 @@ def debugMsg(status: Status, msg : str) -> None:
 class Host:
     ip: str
     fqdn: str
-    lower_realm: str
-    upper_realm: str
+    dn: str
+    realm: str
     hostname: str
 
-def prepareData(args: argparse.Namespace) -> Host:
-    
-    host, realm = args.fqdn.split(".", 1)
-    
+
+def validate_ip(ip: str) -> str:
+    try:
+        return str(ipaddress.ip_address(ip))
+    except ValueError:
+        raise KrbsetupError(f"invalid IP address: {ip!r}") from None
+
+
+def validate_domain(name: str) -> str:
+    name = name.lower().removesuffix(".")
+    if len(name) > 253 or not all(LABEL.fullmatch(label) for label in name.split(".")):
+        raise KrbsetupError(f"invalid domain name: {name!r}")
+    return name
+
+
+def build_host(ip: str, fqdn: str, domain: str | None = None) -> Host:
+    fqdn = validate_domain(fqdn)
+    hostname, _, suffix = fqdn.partition(".")
+    if not suffix:
+        raise KrbsetupError(f"FQDN must include a domain (e.g. dc01.corp.local): {fqdn!r}")
+    dn = validate_domain(domain) if domain else suffix
+
     return Host(
-        ip = args.ip,
-        fqdn = args.fqdn,
-        lower_realm = realm.lower(),
-        upper_realm = realm.upper(),
-        hostname = host,
+        ip=validate_ip(ip),
+        fqdn=fqdn,
+        dn=dn,
+        realm=dn.upper(),
+        hostname=hostname,
     )
-    
-def print_summary(h: Host, files: list[Path], root_cmds: list[str]) -> None:
-    debugMsg("log", "Target")
-    print(f"    IP       : {h.ip}")
-    print(f"    FQDN     : {h.fqdn}")
-    print(f"    Hostname : {h.hostname}")
-    print(f"    Realm    : {h.upper_realm}")
-    print()
-    
-    debugMsg("log", "Generated files")
 
-    debugMsg("log", "Generated files")
-    for f in files:
-        print(f"    {f}")
-    print()
 
-    debugMsg("log", "Run the following commands as root:")
-    for c in root_cmds:
-        print(f"    {c}")
-    print()
+def prepareDataLocal(args: argparse.Namespace) -> Host:
+    return build_host(args.ip, args.fqdn)
+
+
+def run_privileged(cmd: list[str], input_text: str | None = None) -> None:
+    full = ["sudo", *cmd]
+    debugMsg("log", f"run: {shlex.join(full)}")
+    try:
+        subprocess.run(full, input=input_text, text=True, check=True, stdout=subprocess.DEVNULL)
+    except FileNotFoundError:
+        raise KrbsetupError("sudo not found") from None
+    except subprocess.CalledProcessError as e:
+        raise KrbsetupError(f"command failed (exit {e.returncode}): {shlex.join(full)}") from None
