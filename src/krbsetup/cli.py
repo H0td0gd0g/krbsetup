@@ -5,16 +5,8 @@ import tomllib
 import argparse 
 from pathlib import Path
 from krbsetup.setup import setup_local, setup_remote, cleanup
-from krbsetup.utils import Host, prepareData, debugMsg
-
-# /etc/hosts 編集
-# /etc/krb5.conf編集
-# ~/.zshsrcに書き込み　
-# 書き込みをクリーンアップする
-
-# 現在いるディレクトリの下にkrbsetupディレクトリを作成
-# 
-
+from krbsetup import utils
+from krbsetup.utils import KrbsetupError, debugMsg
 
 
 def printBanner():
@@ -27,7 +19,7 @@ def printBanner():
 
     Kerberos Environment Setup Tool
     Author : H0td0gd0g
-    Version : 1.0.0
+    Version : 0.1.0
     =============================================
     """
     print(Banner)
@@ -68,34 +60,41 @@ def main():
     p_clean.set_defaults(func=cleanup)
     
     args = parser.parse_args()
-    DEBUG = args.debug
+    utils.DEBUG = args.debug
     
     if os.getuid() == 0:
         debugMsg("error", "Running as root is not recommended. Run as a normal user.")
         sys.exit(1)
     
-    host: Host = prepareData(args)
-    
     # load config file
-    configPath = Path(__file__).resolve().parent / "config.toml"
+    configPath = Path(__file__).resolve().parent.joinpath("config", "config.toml")
     
     try:
         with open(configPath, "rb") as f:
             config = tomllib.load(f)
-    except FileNotFoundError:
-        debugMsg("error", "config file not found")
+    except FileNotFoundError as e:
+        debugMsg("error", f"config file not found {configPath}: {e}")
         sys.exit(1)
     except tomllib.TOMLDecodeError as e:
         debugMsg("error", f"Invalid TOML in {configPath}: {e}")
         sys.exit(1)
     debugMsg("debug", f"Loaded config: {configPath}")
     
-    
-    
-    
-    args.func(args)
-    
-    
-    
+    missing = {"shell_rc", "krb5_dir"} - config.keys()
+    if missing:
+        debugMsg("error", f"missing keys in {configPath}: {', '.join(sorted(missing))}")
+        sys.exit(1)
+
+    try:
+        args.func(args, config)
+    except (KrbsetupError, OSError, UnicodeDecodeError) as e:
+        debugMsg("error", str(e))
+        sys.exit(1)
+    except KeyboardInterrupt:
+        print()
+        debugMsg("error", "interrupted")
+        sys.exit(130)
+
+
 if __name__ == "__main__":
     main()
